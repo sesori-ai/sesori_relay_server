@@ -47,7 +47,7 @@ The server listens on `:8080` by default.
 
 | Endpoint | Description |
 |----------|-------------|
-| `GET /health` | Health check — returns `{"status":"ok","groups":N,"connections":N}` |
+| `GET /health` | Health check — returns `{"status":"ok","groups":N}` |
 | `GET /ws` | WebSocket endpoint — authenticated via JWT, routed by userId |
 
 ## Deployment
