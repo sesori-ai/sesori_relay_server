@@ -56,6 +56,6 @@ go vet ./...                   # Static analysis
 
 ## DEPLOYMENT
 
-- **Docker**: Multi-stage build (golang:1.27-alpine3.24 → alpine:3.24), non-root user `relay:relay`
-- **Health**: `GET /health` → `{"status":"ok","groups":N,"connections":N}`
+- **Docker**: Multi-stage build (golang:1.27-alpine3.24 → alpine:3.25), non-root user `relay:relay`
+- **Health**: `GET /health` → `{"status":"ok","groups":N}`
 - See `DEPLOY.md` for Fly.io and VPS (Docker + Caddy) guides

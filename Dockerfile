@@ -20,7 +20,7 @@ COPY . .
 RUN CGO_ENABLED=0 go build -o /relay ./cmd/relay/
 
 # Stage 2: Runtime
-FROM alpine:3.24
+FROM alpine:3.25
 
 # Install runtime dependencies
 RUN apk add --no-cache ca-certificates
