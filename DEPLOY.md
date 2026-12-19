@@ -9,6 +9,11 @@ deploys automatically when a PR merges to `master`. Merging is shipping: there
 is no manual deploy step. A deploy restarts the relay, so every connected app
 and bridge reconnects once.
 
+Every production env value, plain config included, lives SOPS-encrypted in
+`env/app/prod.env`. The App Platform env holds only `SOPS_AGE_KEY`: a value
+also set there would win over the file, so change config with
+`sops set env/app/prod.env '["KEY"]' '"value"'` and merge, never in DigitalOcean.
+
 The Fly.io and VPS sections below are for self-hosting your own relay.
 
 ## Quick Start (Local Development)
@@ -122,8 +127,10 @@ For self-hosted deployments on a VPS (AWS EC2, DigitalOcean, Linode, etc.).
 ### Environment Variables
 
 - `SOPS_AGE_KEY` — Required by the Docker image. The age private key of the "DigitalOcean relay deploy" recipient in
-  `.sops.yaml`; the image decrypts `env/app/prod.env` with it at startup and exits without it. Production values such as
-  `RELAY_WEBHOOK_SECRET` live in that encrypted file (edit with `sops edit env/app/prod.env`), not in the platform env.
+  `.sops.yaml`; the image decrypts `env/app/prod.env` with it at startup and exits without it. Every other production
+  value below lives in that encrypted file (edit with `sops edit env/app/prod.env`), not in the platform env.
+- `AUTH_BACKEND_URL` — Base URL of the auth server, used to verify tokens and send bridge status webhooks
+- `RELAY_WEBHOOK_SECRET` — Shared secret the relay sends on auth server webhook calls
 - `LOG_LEVEL` — Logging level: `debug`, `info`, `warn`, `error` (default: `info`)
 - `RELAY_TRUST_CF_CONNECTING_IP` — Set to `true` only when every request passes through Cloudflare and direct access to the origin is blocked. Uses Cloudflare's single-IP `CF-Connecting-IP` header for per-client connection limits instead of the ingress proxy address.
 
@@ -161,7 +168,7 @@ bucket, cumulative rejected connection attempts, and active account groups.
 To verify client-IP extraction after a Cloudflare deployment:
 
 1. Set `RELAY_TRUST_CF_CONNECTING_IP=true` and temporarily set
-   `LOG_LEVEL=debug`.
+   `LOG_LEVEL=debug` (in production, with `sops set` in `env/app/prod.env`).
 2. Connect from two different public networks, such as Wi-Fi and phone
    cellular data.
 3. Inspect `websocket client IP resolved` records. `source` must be
@@ -235,7 +242,7 @@ docker-compose logs caddy
 
 - The relay server runs as a non-root user (`relay:relay`) for security
 - TLS is enforced in production (via Caddy or Fly.io)
-- Secrets ship in the image only SOPS-encrypted (`env/app/prod.env`); the platform holds just `SOPS_AGE_KEY`
+- Production env values ship in the image only SOPS-encrypted (`env/app/prod.env`); the platform holds just `SOPS_AGE_KEY`
 
 ## Scaling
 

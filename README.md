@@ -45,13 +45,15 @@ The server listens on `:8080` by default.
 
 ### Production environment
 
-Production values (today only `RELAY_WEBHOOK_SECRET`) live in the SOPS-encrypted `env/app/prod.env`; see `.sops.yaml`
-for the recipients. Edit them with `sops edit env/app/prod.env` (or `sops set`) and commit the file: the change ships
-with the next deploy, and nothing is added in DigitalOcean.
+Every production value, secrets and plain config alike (`RELAY_WEBHOOK_SECRET`, `AUTH_BACKEND_URL`,
+`RELAY_TRUST_CF_CONNECTING_IP`, `LOG_LEVEL`), lives in the SOPS-encrypted `env/app/prod.env`; see `.sops.yaml` for the
+recipients. Edit them with `sops edit env/app/prod.env` (or `sops set`) and commit the file: the change ships with the
+next deploy, and nothing is added in DigitalOcean.
 
 - **Deploys:** the image carries the encrypted file and a pinned `sops`, and starts the relay under
-  `sops exec-env env/app/prod.env`. DigitalOcean App Platform holds one secret, `SOPS_AGE_KEY`: the private key of the
-  "DigitalOcean relay deploy" recipient, used for nothing else. Without it the container exits at start.
+  `sops exec-env env/app/prod.env`. DigitalOcean App Platform holds only `SOPS_AGE_KEY`: the private key of the
+  "DigitalOcean relay deploy" recipient, used for nothing else. Without it the container exits at start. A value also
+  set in DigitalOcean would win over the file, so keep nothing else there.
 - **Locally:** `make run` never decrypts anything.
 - After adding or removing a recipient in `.sops.yaml`, run `sops updatekeys env/app/prod.env` and commit the file.
 
