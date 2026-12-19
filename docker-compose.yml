@@ -9,6 +9,8 @@ services:
       - "8080:8080"
     environment:
       - LOG_LEVEL=info
+      # Decrypts env/app/prod.env at startup; pass an age key that is a recipient in .sops.yaml
+      - SOPS_AGE_KEY
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:8080/health"]
