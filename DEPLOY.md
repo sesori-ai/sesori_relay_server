@@ -121,6 +121,9 @@ For self-hosted deployments on a VPS (AWS EC2, DigitalOcean, Linode, etc.).
 
 ### Environment Variables
 
+- `SOPS_AGE_KEY` — Required by the Docker image. The age private key of the "DigitalOcean relay deploy" recipient in
+  `.sops.yaml`; the image decrypts `env/app/prod.env` with it at startup and exits without it. Production values such as
+  `RELAY_WEBHOOK_SECRET` live in that encrypted file (edit with `sops edit env/app/prod.env`), not in the platform env.
 - `LOG_LEVEL` — Logging level: `debug`, `info`, `warn`, `error` (default: `info`)
 - `RELAY_TRUST_CF_CONNECTING_IP` — Set to `true` only when every request passes through Cloudflare and direct access to the origin is blocked. Uses Cloudflare's single-IP `CF-Connecting-IP` header for per-client connection limits instead of the ingress proxy address.
 
@@ -135,7 +138,8 @@ The relay server accepts the following flags:
 ### Example: Custom Port
 
 ```bash
-docker run -p 9000:9000 sesori-relay --addr :9000
+# The image runs its command under `sops exec-env`, so pass it as one string
+docker run -p 9000:9000 -e SOPS_AGE_KEY="<age private key>" sesori-relay "relay --addr :9000"
 ```
 
 ## Monitoring
@@ -231,8 +235,7 @@ docker-compose logs caddy
 
 - The relay server runs as a non-root user (`relay:relay`) for security
 - TLS is enforced in production (via Caddy or Fly.io)
-- No secrets are baked into the Docker image
-- Use environment variables for sensitive configuration
+- Secrets ship in the image only SOPS-encrypted (`env/app/prod.env`); the platform holds just `SOPS_AGE_KEY`
 
 ## Scaling
 

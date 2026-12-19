@@ -27,7 +27,23 @@ jobs:
 
       - name: Start container
         run: |
-          docker run -d --name relay-ci -p 8080:8080 remote-relay:ci
+          # The image decrypts env/app/prod.env at startup. Swap in a throwaway file encrypted to a throwaway age key,
+          # so the smoke run exercises the real decrypt path without production secrets.
+          command -v age-keygen >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq age >/dev/null; }
+          # Classic X25519 key: newer age-keygen defaults to post-quantum and takes -pq=false; older ones lack the flag.
+          age_key="$({ age-keygen -pq=false 2>/dev/null || age-keygen 2>/dev/null; } | grep '^AGE-SECRET-KEY-')"
+          echo "::add-mask::$age_key"
+          age_recipient="$(printf '%s\n' "$age_key" | age-keygen -y)"
+          sops_dir="$(mktemp -d)"
+          printf 'SMOKE_ENV_DECRYPTED=1\n' > "$sops_dir/smoke.env"
+          chmod 755 "$sops_dir" && chmod 644 "$sops_dir/smoke.env"
+          docker run --rm --entrypoint sops -v "$sops_dir:/w:ro" remote-relay:ci \
+            encrypt --age "$age_recipient" /w/smoke.env > "$sops_dir/prod.env"
+          chmod 644 "$sops_dir/prod.env"
+          docker run -d --name relay-ci -p 8080:8080 \
+            -v "$sops_dir/prod.env:/app/env/app/prod.env:ro" \
+            -e SOPS_AGE_KEY="$age_key" \
+            remote-relay:ci
           sleep 2
 
       - name: Health check
@@ -38,7 +54,9 @@ jobs:
 
       - name: Stop container
         if: always()
-        run: docker rm -f relay-ci || true
+        run: |
+          docker logs relay-ci || true
+          docker rm -f relay-ci || true
 
   go-vet:
     runs-on: ubuntu-latest

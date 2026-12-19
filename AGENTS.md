@@ -40,6 +40,8 @@ internal/
 - **slog** for structured logging (Go 1.21+)
 - **Context propagation**: All functions accept `context.Context`
 - **Flag + env**: CLI flags (`--addr`, `--log-level`) with env var fallbacks (`RELAY_ADDR`, `LOG_LEVEL`)
+- **Prod env**: production values live SOPS-encrypted in `env/app/prod.env` (`sops edit env/app/prod.env`). The image
+  starts the relay under `sops exec-env` and needs `SOPS_AGE_KEY`; the only secret in DigitalOcean is that key.
 
 ## ANTI-PATTERNS
 

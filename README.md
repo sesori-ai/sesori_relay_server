@@ -29,8 +29,8 @@ Phone ←──(encrypted)──→ Relay Server ←──(encrypted)──→ B
 # Build and run
 make run
 
-# Or with Docker
-docker compose up
+# Or with Docker (the image decrypts env/app/prod.env, so it needs an age key that is a recipient in .sops.yaml)
+SOPS_AGE_KEY="$(grep '^AGE-SECRET-KEY-' ~/.config/sops/age/keys.txt)" docker compose up
 ```
 
 The server listens on `:8080` by default.
@@ -42,6 +42,18 @@ The server listens on `:8080` by default.
 | `--addr` | `RELAY_ADDR` | `:8080` | Listen address |
 | `--log-level` | `LOG_LEVEL` | `info` | Log level (`debug`, `info`, `warn`, `error`) |
 | `--trust-cf-connecting-ip` | `RELAY_TRUST_CF_CONNECTING_IP` | `false` | Use Cloudflare's validated `CF-Connecting-IP` value for per-IP limits. Enable only when every request reaches the relay through Cloudflare and direct origin access is blocked. |
+
+### Production environment
+
+Production values (today only `RELAY_WEBHOOK_SECRET`) live in the SOPS-encrypted `env/app/prod.env`; see `.sops.yaml`
+for the recipients. Edit them with `sops edit env/app/prod.env` (or `sops set`) and commit the file: the change ships
+with the next deploy, and nothing is added in DigitalOcean.
+
+- **Deploys:** the image carries the encrypted file and a pinned `sops`, and starts the relay under
+  `sops exec-env env/app/prod.env`. DigitalOcean App Platform holds one secret, `SOPS_AGE_KEY`: the private key of the
+  "DigitalOcean relay deploy" recipient, used for nothing else. Without it the container exits at start.
+- **Locally:** `make run` never decrypts anything.
+- After adding or removing a recipient in `.sops.yaml`, run `sops updatekeys env/app/prod.env` and commit the file.
 
 ## Endpoints
 
@@ -56,10 +68,11 @@ The server listens on `:8080` by default.
 
 ```bash
 docker build -t sesori-relay .
-docker run -d -p 8080:8080 sesori-relay
+docker run -d -p 8080:8080 -e SOPS_AGE_KEY="<age private key>" sesori-relay
 ```
 
-The image is a multi-stage build (~15MB) running as a non-root user.
+The image is a multi-stage build running as a non-root user. It starts the relay with the decrypted
+`env/app/prod.env` (see [Production environment](#production-environment)).
 
 ### Production (with TLS)
 
@@ -68,7 +81,7 @@ See [`DEPLOY.md`](DEPLOY.md) for Fly.io and VPS (Docker + Caddy) deployment guid
 ### CI
 
 The GitHub Actions workflows run on every push and PR:
-- `.github/workflows/docker.yml` — builds the Docker image, starts a container, and verifies the health endpoint
+- `.github/workflows/docker.yml` — builds the Docker image, starts a container with a throwaway env file encrypted to a throwaway age key, and verifies the health endpoint
 - `.github/workflows/test.yml` — runs `go vet` and `go test ./...`
 
 ## Security
