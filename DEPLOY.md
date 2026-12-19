@@ -10,8 +10,9 @@ is no manual deploy step. A deploy restarts the relay, so every connected app
 and bridge reconnects once.
 
 Every production env value, plain config included, lives SOPS-encrypted in
-`env/app/prod.env`. The App Platform env holds only `SOPS_AGE_KEY`: a value
-also set there would win over the file, so change config with
+`env/app/prod.env`. The App Platform env holds only `SOPS_AGE_KEY`: the
+encrypted file overrides any platform value with the same name, so a value set
+there is ignored. Change config with
 `sops set env/app/prod.env '["KEY"]' '"value"'` and merge, never in DigitalOcean.
 
 The Fly.io and VPS sections below are for self-hosting your own relay.
