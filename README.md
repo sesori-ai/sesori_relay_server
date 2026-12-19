@@ -52,8 +52,8 @@ next deploy, and nothing is added in DigitalOcean.
 
 - **Deploys:** the image carries the encrypted file and a pinned `sops`, and starts the relay under
   `sops exec-env env/app/prod.env`. DigitalOcean App Platform holds only `SOPS_AGE_KEY`: the private key of the
-  "DigitalOcean relay deploy" recipient, used for nothing else. Without it the container exits at start. A value also
-  set in DigitalOcean would win over the file, so keep nothing else there.
+  "DigitalOcean relay deploy" recipient, used for nothing else. Without it the container exits at start. The encrypted
+  file overrides any DigitalOcean value with the same name, so keep nothing else there.
 - **Locally:** `make run` never decrypts anything.
 - After adding or removing a recipient in `.sops.yaml`, run `sops updatekeys env/app/prod.env` and commit the file.
 
