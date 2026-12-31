@@ -130,20 +130,20 @@ func (s *Server) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	userID := authResult.UserID
 
 	if authMsg.Role == protocol.RoleBridge && authMsg.BridgeID == "" {
-		slog.Debug("bridge connection rejected: bridgeId required", "userId", userID)
+		slog.Debug("bridge connection rejected: bridgeId required")
 		_ = conn.Close(websocket.StatusCode(protocol.CloseAuthFailure), "bridgeId required")
 		return
 	}
 	// Bridges name themselves; a phone may name (pin) the bridge it talks to.
 	if authMsg.BridgeID != "" && !bridgeIDRegexp.MatchString(authMsg.BridgeID) {
-		slog.Debug("connection rejected: invalid bridgeId format", "userId", userID, "role", authMsg.Role, "bridgeId", authMsg.BridgeID)
+		slog.Debug("connection rejected: invalid bridgeId format", "role", authMsg.Role, "bridgeId", authMsg.BridgeID)
 		_ = conn.Close(websocket.StatusCode(protocol.CloseAuthFailure), "invalid bridgeId format")
 		return
 	}
 
 	group := s.manager.GetOrCreateGroup(userID)
 
-	slog.Debug("connection joined group", "userID", userID, "role", authMsg.Role)
+	slog.Debug("connection joined group", "role", authMsg.Role)
 	if authMsg.Role == protocol.RoleBridge {
 		handleBridge(r.Context(), conn, group, s.manager, userID, authMsg.BridgeID, authMsg.ConnectionNotificationPolicy, s.notifications)
 		return
@@ -214,7 +214,7 @@ func handleBridge(ctx context.Context, conn *websocket.Conn, group *AccountGroup
 	displaced, changes, ok := group.AddBridge(newConn)
 	if !ok {
 		connCancel()
-		slog.Debug("bridge connection rejected: account has too many bridges", "userId", userID, "bridgeId", bridgeID)
+		slog.Debug("bridge connection rejected: account has too many bridges", "bridgeId", bridgeID)
 		_ = conn.Close(websocket.StatusCode(protocol.CloseAccountFull), "account full")
 		return
 	}
@@ -293,13 +293,13 @@ func handleBridge(ctx context.Context, conn *websocket.Conn, group *AccountGroup
 				// connection; unblocking its read loop runs the deferred
 				// cleanup below, which only touches the group if this
 				// connection is still the current bridge.
-				slog.Warn("bridge revoked; closing connection", "userId", userID, "bridgeId", bridgeID)
+				slog.Warn("bridge revoked; closing connection", "bridgeId", bridgeID)
 				_ = conn.Close(websocket.StatusCode(protocol.CloseBridgeRevoked), "bridge revoked")
 				return
 			}
 			// Transport errors, timeouts, and 5xx are fail-open: log and keep
 			// the connection.
-			slog.Warn("failed to notify bridge connected", "error", err, "userId", userID, "bridgeId", bridgeID)
+			slog.Warn("failed to notify bridge connected", "error", err, "bridgeId", bridgeID)
 		}(policy)
 	}
 
@@ -328,7 +328,7 @@ func handleBridge(ctx context.Context, conn *websocket.Conn, group *AccountGroup
 					UserID: userID, BridgeID: bridgeID, Status: notifications.BridgeStatusDisconnected,
 					Timestamp: disconnectedAt, NotificationPolicy: disconnectPolicy, ConnectionID: connectionID,
 				}); err != nil {
-					slog.Warn("failed to notify bridge disconnected", "error", err, "userId", userID, "bridgeId", bridgeID)
+					slog.Warn("failed to notify bridge disconnected", "error", err, "bridgeId", bridgeID)
 				}
 			}()
 		}
@@ -538,7 +538,7 @@ func newControlReportSender(ctx context.Context, client *notifications.Client) f
 				}
 				if err := client.NotifyBridgeStatus(ctx, report); err != nil {
 					slog.Warn("failed to report connection notification metadata", "error", err,
-						"userId", report.UserID, "bridgeId", report.BridgeID, "event", report.Event)
+						"bridgeId", report.BridgeID, "event", report.Event)
 				}
 			}
 		}
