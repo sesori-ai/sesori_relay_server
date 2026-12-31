@@ -22,7 +22,7 @@ func main() {
 	addr := flag.String("addr", ":8080", "listen address")
 	logLevel := flag.String("log-level", "info", "log level (debug, info, warn, error)")
 	authBackendURL := flag.String("auth-backend-url", "", "auth backend base URL (e.g. https://auth.example.com); auth is disabled when empty")
-	relayWebhookSecret := flag.String("relay-webhook-secret", "", "shared secret for auth server webhook")
+	relayWebhookSecret := flag.String("relay-webhook-secret", "", "shared secret for calls between the relay and the auth server")
 	trustCFConnectingIP := flag.Bool(
 		"trust-cf-connecting-ip",
 		false,
@@ -91,7 +91,7 @@ func main() {
 		slog.Info("push notifications disabled (no webhook secret)")
 	}
 
-	server := relay.NewServer(*addr, authenticator, notifs, *trustCFConnectingIP)
+	server := relay.NewServer(*addr, authenticator, notifs, *trustCFConnectingIP, *relayWebhookSecret)
 
 	if err := server.Start(ctx); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		slog.Error("server error", "err", err)

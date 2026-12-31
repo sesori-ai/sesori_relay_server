@@ -22,6 +22,8 @@ import (
 	"github.com/sesori-ai/sesori_relay_server/internal/protocol"
 )
 
+const testRelaySecret = "test-relay-secret"
+
 type testEnv struct {
 	relay      *Server
 	httpServer *httptest.Server
@@ -63,11 +65,9 @@ func newTestEnv(t *testing.T, opts ...testEnvOpts) *testEnv {
 	}
 
 	jwtAuth := auth.NewJWTAuthenticator(ks)
-	relayServer := NewServer(":0", jwtAuth, o.notificationsClient, o.trustCFConnectingIP)
+	relayServer := NewServer(":0", jwtAuth, o.notificationsClient, o.trustCFConnectingIP, testRelaySecret)
 
-	httpSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		relayServer.handleWebSocket(w, r)
-	}))
+	httpSrv := httptest.NewServer(relayServer.routes())
 	t.Cleanup(httpSrv.Close)
 
 	return &testEnv{
@@ -192,7 +192,7 @@ func TestHandleWebSocketRateLimitsByTrustedCloudflareIP(t *testing.T) {
 }
 
 func (e *testEnv) wsURL() string {
-	return "ws" + strings.TrimPrefix(e.httpServer.URL, "http") + "/"
+	return "ws" + strings.TrimPrefix(e.httpServer.URL, "http") + "/ws"
 }
 
 func (e *testEnv) makeToken(userID string) string {
@@ -200,11 +200,16 @@ func (e *testEnv) makeToken(userID string) string {
 }
 
 func (e *testEnv) makeAccessToken(userID string) string {
+	return e.makeAccessTokenIssuedAt(userID, time.Now())
+}
+
+func (e *testEnv) makeAccessTokenIssuedAt(userID string, issuedAt time.Time) string {
 	claims := jwt.MapClaims{
 		"userId":    userID,
 		"tokenType": "access",
 		"aud":       "mobile",
 		"iss":       "auth-backend",
+		"iat":       float64(issuedAt.Unix()),
 		"exp":       float64(time.Now().Add(time.Hour).Unix()),
 	}
 	token := jwt.NewWithClaims(jwt.SigningMethodRS256, claims)

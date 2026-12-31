@@ -9,8 +9,9 @@ import (
 
 // AuthResult holds the authenticated identity and token metadata.
 type AuthResult struct {
-	UserID string
-	Expiry time.Time
+	UserID   string
+	IssuedAt time.Time
+	Expiry   time.Time
 }
 
 // Authenticator authenticates a WebSocket connection. Implementations read

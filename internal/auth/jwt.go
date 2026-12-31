@@ -153,9 +153,15 @@ func validateClaims(token *jwt.Token) (AuthResult, error) {
 		return AuthResult{}, err
 	}
 
+	iatFloat, err := requiredFloatClaim(claims, "iat")
+	if err != nil {
+		return AuthResult{}, err
+	}
+
 	return AuthResult{
-		UserID: userId,
-		Expiry: time.Unix(int64(expFloat), 0),
+		UserID:   userId,
+		IssuedAt: time.Unix(int64(iatFloat), 0),
+		Expiry:   time.Unix(int64(expFloat), 0),
 	}, nil
 }
 

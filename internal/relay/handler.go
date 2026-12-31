@@ -141,6 +141,16 @@ func (s *Server) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	connection := &openConnection{conn: conn, tokenIssuedAt: authResult.IssuedAt}
+	if authMsg.Role == protocol.RoleBridge {
+		connection.bridgeID = authMsg.BridgeID
+	}
+	if !s.connections.Add(userID, connection) {
+		_ = conn.Close(websocket.StatusCode(protocol.CloseAuthFailure), "signed out")
+		return
+	}
+	defer s.connections.Remove(userID, connection)
+
 	group := s.manager.GetOrCreateGroup(userID)
 
 	slog.Debug("connection joined group", "userID", userID, "role", authMsg.Role)

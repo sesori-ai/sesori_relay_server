@@ -23,16 +23,21 @@ type Server struct {
 	jwtAuth             *auth.JWTAuthenticator
 	notifications       *notifications.Client
 	trustCFConnectingIP bool
+	connections         *openConnections
+	relaySecret         string
 }
 
 // NewServer creates a relay server. Pass a nil authenticator to disable auth.
 // trustCFConnectingIP uses Cloudflare's visitor IP header for rate limiting and
-// must only be enabled when direct access to the origin is blocked.
+// must only be enabled when direct access to the origin is blocked. relaySecret
+// authenticates the auth server's /internal/* calls, which exist only when it
+// is set.
 func NewServer(
 	addr string,
 	jwtAuth *auth.JWTAuthenticator,
 	notifs *notifications.Client,
 	trustCFConnectingIP bool,
+	relaySecret string,
 ) *Server {
 	return &Server{
 		addr:                addr,
@@ -41,6 +46,8 @@ func NewServer(
 		jwtAuth:             jwtAuth,
 		notifications:       notifs,
 		trustCFConnectingIP: trustCFConnectingIP,
+		connections:         newOpenConnections(),
+		relaySecret:         relaySecret,
 	}
 }
 
@@ -53,14 +60,9 @@ func (s *Server) Start(ctx context.Context) error {
 	defer stopStats()
 	go s.logConnectionStats(statsCtx)
 
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /ws", s.handleWebSocket)
-	mux.HandleFunc("GET /status", handleStatus)
-	mux.HandleFunc("GET /health", s.handleHealth)
-
 	s.httpServer = &http.Server{
 		Addr:    s.addr,
-		Handler: mux,
+		Handler: s.routes(),
 	}
 
 	go func() {
@@ -71,6 +73,18 @@ func (s *Server) Start(ctx context.Context) error {
 	}()
 
 	return s.httpServer.ListenAndServe()
+}
+
+func (s *Server) routes() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /ws", s.handleWebSocket)
+	mux.HandleFunc("GET /status", handleStatus)
+	mux.HandleFunc("GET /health", s.handleHealth)
+	if s.relaySecret != "" {
+		mux.HandleFunc("POST /internal/account-signed-out", s.handleAccountSignedOut)
+		mux.HandleFunc("POST /internal/bridge-removed", s.handleBridgeRemoved)
+	}
+	return mux
 }
 
 func (s *Server) logConnectionStats(ctx context.Context) {
