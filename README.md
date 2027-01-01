@@ -41,6 +41,7 @@ The server listens on `:8080` by default.
 |------|---------|---------|-------------|
 | `--addr` | `RELAY_ADDR` | `:8080` | Listen address |
 | `--log-level` | `LOG_LEVEL` | `info` | Log level (`debug`, `info`, `warn`, `error`) |
+| `--relay-webhook-secret` | `RELAY_WEBHOOK_SECRET` | none | Secret shared with the auth server for calls in both directions. Without it, bridge-status reports and the `/internal/*` calls are off. |
 | `--trust-cf-connecting-ip` | `RELAY_TRUST_CF_CONNECTING_IP` | `false` | Use Cloudflare's validated `CF-Connecting-IP` value for per-IP limits. Enable only when every request reaches the relay through Cloudflare and direct origin access is blocked. |
 
 ### Production environment
@@ -63,6 +64,33 @@ next deploy, and nothing is added in DigitalOcean.
 |----------|-------------|
 | `GET /health` | Health check — returns `{"status":"ok","groups":N}` |
 | `GET /ws` | WebSocket endpoint — authenticated via JWT, routed by userId |
+| `POST /internal/account-signed-out` | Auth server only — ends the open connections of an account that signed out everywhere |
+| `POST /internal/bridge-removed` | Auth server only — ends the open connection of one removed bridge |
+
+### Calls from the auth server
+
+Both `/internal/*` calls authenticate with `X-Relay-Secret: <RELAY_WEBHOOK_SECRET>`, the same shared secret the relay
+sends on its bridge-status reports. Without `RELAY_WEBHOOK_SECRET` they don't exist (404). A wrong secret gets 401, a
+malformed body 400, and success is 204.
+
+**`POST /internal/account-signed-out`** with
+`{ "userId": "…", "tokensIssuedUpTo": 1767200000, "tokensExpireAt": 1767200900 }` (Unix seconds on the auth server's
+clock, like the tokens' `iat` and `exp`):
+
+- closes every open connection of the account, bridges and phones, whose token has an `iat` up to `tokensIssuedUpTo`,
+  with close code `4001`;
+- refuses those tokens with `4001` until `tokensExpireAt`, when all of them have expired. Tokens issued later are
+  accepted right away, so signing in again works at once. Repeating the call is safe.
+
+The refusal lives in memory only. After a relay restart, a token from before the sign-out is accepted again for the rest
+of its lifetime (at most 15 minutes from its issue). The restart itself closes every connection.
+
+**`POST /internal/bridge-removed`** with `{ "userId": "…", "bridgeId": "br_…" }` closes only that bridge's connection,
+with close code `4006`. Phones and the account's other bridges stay connected. The bridge-status report refuses the
+removed `bridgeId` when it connects again.
+
+Both calls act on the relay instance that receives them. Account groups live in that instance's memory too, so phones
+and bridges of an account only find each other on the same instance, and one instance is what the relay is built for.
 
 ## Deployment
 
@@ -89,7 +117,7 @@ The GitHub Actions workflows run on every push and PR:
 ## Security
 
 - The relay **cannot decrypt** any traffic. All data between phone and bridge is encrypted with XChaCha20-Poly1305 using keys derived from an X25519 key exchange that happens directly between the two peers.
-- JWT authentication is required before any data is forwarded. Tokens must be RS256-signed with valid `userId`, `tokenType`, `aud`, `iss`, and `exp` claims.
+- JWT authentication is required before any data is forwarded. Tokens must be RS256-signed with valid `userId`, `tokenType`, `aud`, `iss`, `iat`, and `exp` claims. Signing out everywhere ends the account's open connections.
 - Rate limiting prevents abuse: max 20 connections per resolved client IP, max groups globally, and at most 5 phones per account group.
 - The server runs as a non-root user in Docker.
 

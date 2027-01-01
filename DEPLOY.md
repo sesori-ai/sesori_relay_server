@@ -131,7 +131,7 @@ For self-hosted deployments on a VPS (AWS EC2, DigitalOcean, Linode, etc.).
   `.sops.yaml`; the image decrypts `env/app/prod.env` with it at startup and exits without it. Every other production
   value below lives in that encrypted file (edit with `sops edit env/app/prod.env`), not in the platform env.
 - `AUTH_BACKEND_URL` — Base URL of the auth server, used to verify tokens and send bridge status webhooks
-- `RELAY_WEBHOOK_SECRET` — Shared secret the relay sends on auth server webhook calls
+- `RELAY_WEBHOOK_SECRET` — Shared secret for calls between the relay and the auth server, in both directions
 - `LOG_LEVEL` — Logging level: `debug`, `info`, `warn`, `error` (default: `info`)
 - `RELAY_TRUST_CF_CONNECTING_IP` — Set to `true` only when every request passes through Cloudflare and direct access to the origin is blocked. Uses Cloudflare's single-IP `CF-Connecting-IP` header for per-client connection limits instead of the ingress proxy address.
 
