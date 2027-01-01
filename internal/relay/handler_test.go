@@ -1,6 +1,7 @@
 package relay
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
@@ -9,9 +10,12 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -1575,4 +1579,71 @@ func TestHandler_BridgeCap(t *testing.T) {
 	again := env.connectBridgeWithID(t, "user1", "br_capBridge000")
 	defer again.CloseNow()
 	expectClose(t, bridges[0], websocket.StatusCode(protocol.CloseBridgeReplaced))
+}
+
+type lockedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+func TestHandler_LogsCarryNoAccountID(t *testing.T) {
+	logs := &lockedBuffer{}
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	waitForLog := func(message string) {
+		t.Helper()
+		deadline := time.Now().Add(2 * time.Second)
+		for !strings.Contains(logs.String(), message) {
+			if time.Now().After(deadline) {
+				t.Fatalf("missing log %q in:\n%s", message, logs.String())
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+
+	var status atomic.Int32
+	status.Store(http.StatusInternalServerError)
+	notifServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(int(status.Load()))
+	}))
+	t.Cleanup(notifServer.Close)
+	env := newTestEnv(t, testEnvOpts{notificationsClient: notifications.NewClient(notifServer.URL, "test-relay-secret")})
+
+	const account = "account-in-test"
+	bridge := env.connectBridgeWithID(t, account, "br_abc12345")
+	defer bridge.CloseNow()
+	waitForLog("connection joined group")
+	waitForLog("failed to notify bridge connected")
+	_ = bridge.Close(websocket.StatusNormalClosure, "")
+	waitForLog("failed to notify bridge disconnected")
+
+	status.Store(http.StatusNotFound)
+	revoked := env.connectBridgeWithID(t, account, "br_revoked001")
+	defer revoked.CloseNow()
+	waitForLog("bridge revoked; closing connection")
+
+	noID := env.connectBridgeNoID(t, account)
+	defer noID.CloseNow()
+	waitForLog("bridgeId required")
+	invalidID := env.connectBridgeWithID(t, account, "not-a-valid-bridge-id")
+	defer invalidID.CloseNow()
+	waitForLog("invalid bridgeId format")
+
+	if strings.Contains(logs.String(), account) {
+		t.Errorf("logs carry the account id:\n%s", logs.String())
+	}
 }

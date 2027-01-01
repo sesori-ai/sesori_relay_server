@@ -66,7 +66,7 @@ func (a *JWTAuthenticator) Authenticate(ctx context.Context, conn *websocket.Con
 		return AuthResult{}, err
 	}
 
-	slog.Debug("connection authenticated", "userId", result.UserID)
+	slog.Debug("connection authenticated")
 	return result, nil
 }
 
