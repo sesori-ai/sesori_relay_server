@@ -112,6 +112,10 @@ func (s *Server) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 		slog.Debug("websocket accept failed", "err", err)
 		return
 	}
+	// A failed read does not close the connection when the peer just vanished.
+	// Deferred first, so it runs after all other cleanup; if another goroutine
+	// is already sending a close frame, CloseNow waits for it instead.
+	defer conn.CloseNow()
 	defer s.rateLimiter.ReleaseConnection(ip)
 	if s.jwtAuth == nil {
 		_ = conn.Close(websocket.StatusCode(protocol.CloseAuthRequired), "auth required")
