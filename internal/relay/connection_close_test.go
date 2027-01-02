@@ -2,6 +2,7 @@ package relay
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -61,11 +62,5 @@ func TestHandler_ClosesConnectionWhenClientDropsTCP(t *testing.T) {
 // only client has joined, none once its handler has cleaned up.
 func waitForGroups(t *testing.T, env *testEnv, want int) {
 	t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
-	for env.relay.manager.Count() != want {
-		if time.Now().After(deadline) {
-			t.Fatalf("expected %d groups, got %d", want, env.relay.manager.Count())
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+	waitUntil(t, fmt.Sprintf("the relay holds %d groups", want), func() bool { return env.relay.manager.Count() == want })
 }

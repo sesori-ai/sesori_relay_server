@@ -331,6 +331,18 @@ func readBinaryMsg(t *testing.T, conn *websocket.Conn, timeout time.Duration) []
 	return data
 }
 
+// waitUntil polls condition and fails the test if it does not hold in time.
+func waitUntil(t *testing.T, what string, condition func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !condition() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting until %s", what)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
 func expectClose(t *testing.T, conn *websocket.Conn, expected websocket.StatusCode) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -848,9 +860,11 @@ func TestHandler_JoinIsNotLostWhenLastConnectionLeaves(t *testing.T) {
 			group := manager.GetOrCreateGroup("user1")
 
 			// Holding the group's lock stops the new connection right before it
-			// joins. If the manager is free at that point, the leaving phone's
-			// cleanup can run there: do what it would do.
+			// joins. The manager must stay locked meanwhile: the cleanup of the
+			// last connection needs that lock to remove the group.
 			group.mu.Lock()
+			unlockGroup := sync.OnceFunc(group.mu.Unlock)
+			defer unlockGroup()
 			joining, err := env.dial(context.Background())
 			if err != nil {
 				t.Fatalf("dial: %v", err)
@@ -859,18 +873,25 @@ func TestHandler_JoinIsNotLostWhenLastConnectionLeaves(t *testing.T) {
 			if err := sendAuth(context.Background(), joining, env.makeAccessToken("user1"), role, "br_defaultTest01"); err != nil {
 				t.Fatalf("sendAuth: %v", err)
 			}
-			time.Sleep(60 * time.Millisecond)
-			if manager.mu.TryLock() {
-				clear(group.Phones)
-				delete(manager.groups, "user1")
-				manager.mu.Unlock()
-			}
-			group.mu.Unlock()
+			waitUntil(t, "the manager is locked while the new "+role+" joins", func() bool {
+				if manager.mu.TryLock() {
+					manager.mu.Unlock()
+					return false
+				}
+				return true
+			})
+			unlockGroup()
 
+			members := func() int {
+				group.mu.Lock()
+				defer group.mu.Unlock()
+				return len(group.Phones) + len(group.Bridges)
+			}
+			waitUntil(t, "the new "+role+" has joined", func() bool { return members() == 2 })
 			leaving.CloseNow()
-			time.Sleep(60 * time.Millisecond)
-			if manager.Count() != 1 {
-				t.Fatalf("expected the new %s in a registered group, got %d groups", role, manager.Count())
+			waitUntil(t, "the old phone has left", func() bool { return members() == 1 })
+			if manager.GetOrCreateGroup("user1") != group {
+				t.Fatalf("the new %s is in a group the manager does not know", role)
 			}
 		})
 	}
