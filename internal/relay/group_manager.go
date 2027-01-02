@@ -13,10 +13,28 @@ func NewGroupManager() *GroupManager {
 	}
 }
 
-func (m *GroupManager) GetOrCreateGroup(userID string) *AccountGroup {
+// AddBridge registers bridge in the user's group, see AccountGroup.AddBridge.
+// Looking the group up and joining it happen under the manager's lock, so
+// RemoveGroupIfEmpty cannot drop the group in between.
+func (m *GroupManager) AddBridge(userID string, bridge *Connection) (group *AccountGroup, displaced *Connection, changes []targetChange, ok bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	group = m.getOrCreateGroupLocked(userID)
+	displaced, changes, ok = group.AddBridge(bridge)
+	return group, displaced, changes, ok
+}
 
+// AddPhone registers phone in the user's group, see AccountGroup.AddPhone. It
+// holds the manager's lock for the same reason as AddBridge.
+func (m *GroupManager) AddPhone(userID string, phone *Connection) (group *AccountGroup, target *Connection, ok bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	group = m.getOrCreateGroupLocked(userID)
+	target, ok = group.AddPhone(phone)
+	return group, target, ok
+}
+
+func (m *GroupManager) getOrCreateGroupLocked(userID string) *AccountGroup {
 	if g, ok := m.groups[userID]; ok {
 		return g
 	}

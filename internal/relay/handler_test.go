@@ -836,6 +836,46 @@ func TestHandler_BridgeID_StoredOnConnection(t *testing.T) {
 	}
 }
 
+// The account's only other connection leaves just as a new one joins. The new
+// connection must end up in the group the manager knows, or nobody finds it.
+func TestHandler_JoinIsNotLostWhenLastConnectionLeaves(t *testing.T) {
+	for _, role := range []string{"phone", "bridge"} {
+		t.Run(role, func(t *testing.T) {
+			env := newTestEnv(t)
+			manager := env.relay.manager
+			leaving, _ := env.connectPhone(t, "user1")
+			defer leaving.CloseNow()
+			group := manager.GetOrCreateGroup("user1")
+
+			// Holding the group's lock stops the new connection right before it
+			// joins. If the manager is free at that point, the leaving phone's
+			// cleanup can run there: do what it would do.
+			group.mu.Lock()
+			joining, err := env.dial(context.Background())
+			if err != nil {
+				t.Fatalf("dial: %v", err)
+			}
+			defer joining.CloseNow()
+			if err := sendAuth(context.Background(), joining, env.makeAccessToken("user1"), role, "br_defaultTest01"); err != nil {
+				t.Fatalf("sendAuth: %v", err)
+			}
+			time.Sleep(60 * time.Millisecond)
+			if manager.mu.TryLock() {
+				clear(group.Phones)
+				delete(manager.groups, "user1")
+				manager.mu.Unlock()
+			}
+			group.mu.Unlock()
+
+			leaving.CloseNow()
+			time.Sleep(60 * time.Millisecond)
+			if manager.Count() != 1 {
+				t.Fatalf("expected the new %s in a registered group, got %d groups", role, manager.Count())
+			}
+		})
+	}
+}
+
 func TestHandler_BridgeAuth_RequiresBridgeID(t *testing.T) {
 	env := newTestEnv(t)
 

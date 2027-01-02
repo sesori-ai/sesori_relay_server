@@ -96,6 +96,14 @@ func TestAccountGroup_AddPhone_ConcurrentDistinctIDs(t *testing.T) {
 	}
 }
 
+// GetOrCreateGroup gives tests a group without joining it. The relay itself
+// only joins through AddBridge and AddPhone.
+func (m *GroupManager) GetOrCreateGroup(userID string) *AccountGroup {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.getOrCreateGroupLocked(userID)
+}
+
 func TestGroupManager_GetOrCreateGroup_SameUser(t *testing.T) {
 	m := NewGroupManager()
 
