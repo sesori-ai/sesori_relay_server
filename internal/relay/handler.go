@@ -151,14 +151,12 @@ func (s *Server) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	}
 	defer s.connections.Remove(userID, connection)
 
-	group := s.manager.GetOrCreateGroup(userID)
-
 	slog.Debug("connection joined group", "role", authMsg.Role)
 	if authMsg.Role == protocol.RoleBridge {
-		handleBridge(r.Context(), conn, group, s.manager, userID, authMsg.BridgeID, authMsg.ConnectionNotificationPolicy, s.notifications)
+		handleBridge(r.Context(), conn, s.manager, userID, authMsg.BridgeID, authMsg.ConnectionNotificationPolicy, s.notifications)
 		return
 	}
-	handlePhone(r.Context(), conn, group, s.manager, userID, authMsg.BridgeID, s.notifications)
+	handlePhone(r.Context(), conn, s.manager, userID, authMsg.BridgeID, s.notifications)
 }
 
 func readAndValidateAuth(ctx context.Context, conn *websocket.Conn, jwtAuth *auth.JWTAuthenticator) (protocol.RoleAuthMessage, auth.AuthResult, bool) {
@@ -212,7 +210,7 @@ func startPingLoop(ctx context.Context, cancel context.CancelFunc, conn *websock
 	}()
 }
 
-func handleBridge(ctx context.Context, conn *websocket.Conn, group *AccountGroup, manager *GroupManager, userID, bridgeID, requestedPolicy string, notificationsClient *notifications.Client) {
+func handleBridge(ctx context.Context, conn *websocket.Conn, manager *GroupManager, userID, bridgeID, requestedPolicy string, notificationsClient *notifications.Client) {
 	policy := normalizeNotificationPolicy(requestedPolicy)
 	// Disconnect eligibility belongs to this socket episode. A later sleep
 	// suppression hides DarkWake-only online churn but must not erase offline
@@ -221,7 +219,7 @@ func handleBridge(ctx context.Context, conn *websocket.Conn, group *AccountGroup
 	connectionID := newConnectionID()
 	connCtx, connCancel := context.WithCancel(ctx)
 	newConn := &Connection{Conn: conn, Cancel: connCancel, BridgeID: bridgeID, ConnectionID: connectionID, ConnectedAt: time.Now()}
-	displaced, changes, ok := group.AddBridge(newConn)
+	group, displaced, changes, ok := manager.AddBridge(userID, newConn)
 	if !ok {
 		connCancel()
 		slog.Debug("bridge connection rejected: account has too many bridges", "bridgeId", bridgeID)
@@ -401,10 +399,10 @@ func handleBridge(ctx context.Context, conn *websocket.Conn, group *AccountGroup
 
 // handlePhone serves one phone. pinnedBridgeID is the bridge the phone named
 // at auth; empty means it follows the account's default bridge.
-func handlePhone(ctx context.Context, conn *websocket.Conn, group *AccountGroup, manager *GroupManager, userID, pinnedBridgeID string, notificationsClient *notifications.Client) {
+func handlePhone(ctx context.Context, conn *websocket.Conn, manager *GroupManager, userID, pinnedBridgeID string, notificationsClient *notifications.Client) {
 	connCtx, connCancel := context.WithCancel(ctx)
 	phoneConn := &Connection{Conn: conn, Cancel: connCancel, BridgeID: pinnedBridgeID}
-	bridgeConn, ok := group.AddPhone(phoneConn)
+	group, bridgeConn, ok := manager.AddPhone(userID, phoneConn)
 	if !ok {
 		connCancel()
 		_ = conn.Close(websocket.StatusCode(protocol.CloseAccountFull), "account full")
